@@ -33,7 +33,8 @@ import {
   X,
 } from "lucide-react-native";
 import { useRouter } from "expo-router";
-import { signOut, onAuthStateChanged } from "firebase/auth";
+// import { signOut, onAuthStateChanged } from "firebase/auth";
+import { logoutUser } from "../../lib/auth";
 import { auth } from "../../lib/firebase";
 import ProfileAvatar from "../../components/ProfileAvatar";
 import { useProfile } from "../../context/ProfileContext";
@@ -395,19 +396,24 @@ function AccountHome({ uid, firstName }: { uid: string; firstName: string }) {
   };
 
   const handleLogout = async () => {
-    try {
-      setLoading(true);
-      setErrorMessage("");
-      await signOut(auth);
-      router.replace("/(auth)/login");
-    } catch (error: any) {
-      console.log("LOGOUT FAILED:", error?.code, error?.message);
-      setErrorMessage(tr("ui.s139"));
-    } finally {
-      setLoading(false);
-      setShowLogoutConfirm(false);
-    }
-  };
+  if (loading) return;
+
+  try {
+    setLoading(true);
+    setErrorMessage("");
+
+    await logoutUser();
+
+    setShowLogoutConfirm(false);
+
+    // RootLayout handles authentication navigation.
+  } catch (error) {
+    console.log("LOGOUT FAILED:", error);
+    setErrorMessage(tr("ui.s139"));
+  } finally {
+    setLoading(false);
+  }
+};
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
