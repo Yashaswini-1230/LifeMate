@@ -8,6 +8,7 @@ import {
 } from "firebase/auth";
 
 import { auth } from "./firebase";
+import { runSecureLogout } from "./secureDatabase";
 
 // Create a new account
 export async function signupUser(
@@ -54,7 +55,9 @@ export async function resetPassword(
 
 // Logout
 export async function logoutUser(): Promise<void> {
-  await signOut(auth);
+  await runSecureLogout(async () => {
+    await signOut(auth);
+  });
 }
 // Update the current user's profile name
 export async function updateUserName(
