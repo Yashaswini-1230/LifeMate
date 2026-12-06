@@ -68,7 +68,7 @@ export async function runSecureDatabaseTests(): Promise<TestResult[]> {
       "User-specific database initialized successfully."
     );
 
-    // Test 2: Verify database schema
+        // Test 2: Verify database schema
     currentTest = "Schema Validation";
 
     await withSecureDatabase(uid, async (db) => {
@@ -77,11 +77,12 @@ export async function runSecureDatabaseTests(): Promise<TestResult[]> {
       }>("PRAGMA user_version;");
 
       assert(
-        version?.user_version === 1,
+        version?.user_version === 2,
         "Unexpected database schema version."
       );
 
-      const table = await db.getFirstAsync<{
+      // Verify the existing metadata table.
+      const metadataTable = await db.getFirstAsync<{
         name: string;
       }>(
         "SELECT name FROM sqlite_master WHERE type = ? AND name = ?",
@@ -90,17 +91,67 @@ export async function runSecureDatabaseTests(): Promise<TestResult[]> {
       );
 
       assert(
-        table?.name === "private_metadata",
-        "Required database table is missing."
+        metadataTable?.name === "private_metadata",
+        "Private metadata table is missing."
+      );
+
+      // Verify the new diary table.
+      const diaryTable = await db.getFirstAsync<{
+        name: string;
+      }>(
+        "SELECT name FROM sqlite_master WHERE type = ? AND name = ?",
+        "table",
+        "diary_entries"
+      );
+
+      assert(
+        diaryTable?.name === "diary_entries",
+        "Diary entries table is missing."
+      );
+
+      // Verify all required diary columns.
+      const columns = await db.getAllAsync<{
+        name: string;
+      }>("PRAGMA table_info(diary_entries);");
+
+      const requiredColumns = [
+        "id",
+        "title",
+        "content",
+        "mood",
+        "entry_date",
+        "template_id",
+        "created_at",
+        "updated_at",
+      ];
+
+      for (const column of requiredColumns) {
+        assert(
+          columns.some((item) => item.name === column),
+          `Missing diary column: ${column}`
+        );
+      }
+
+      // Verify the diary date index.
+      const diaryIndex = await db.getFirstAsync<{
+        name: string;
+      }>(
+        "SELECT name FROM sqlite_master WHERE type = ? AND name = ?",
+        "index",
+        "idx_diary_entry_date"
+      );
+
+      assert(
+        diaryIndex?.name === "idx_diary_entry_date",
+        "Diary date index is missing."
       );
     });
 
     pass(
       currentTest,
-      "Database schema version and metadata table verified."
+      "Database version 2, metadata table, diary table, columns and index verified."
     );
-
-    // Test 3: Verify SQLCipher
+        // Test 3: Verify SQLCipher
     currentTest = "Permanent Database Encryption";
 
     await withSecureDatabase(uid, async (db) => {
@@ -116,9 +167,8 @@ export async function runSecureDatabaseTests(): Promise<TestResult[]> {
 
     pass(
       currentTest,
-      "SQLCipher is available in the permanent database."
+      "User-specific database uses SQLCipher."
     );
-
     // Test 4: Repeat initialization
     currentTest = "Repeated Initialization";
 

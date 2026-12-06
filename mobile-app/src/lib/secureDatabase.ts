@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 import { auth } from "./firebase";
 import { File } from "expo-file-system";
 
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 
 // Serialize database operations to prevent overlapping
 // key generation, database initialization and writes.
@@ -135,7 +135,15 @@ async function initializeSchema(
     user_version: number;
   }>("PRAGMA user_version;");
 
-  const currentVersion = result?.user_version ?? 0;
+  const currentVersion = result?.user_version;
+
+  if (
+    currentVersion === undefined ||
+    !Number.isInteger(currentVersion) ||
+    currentVersion < 0
+  ) {
+    throw new Error("Invalid database schema version.");
+  }
 
   if (currentVersion > DATABASE_VERSION) {
     throw new Error(
@@ -143,8 +151,13 @@ async function initializeSchema(
     );
   }
 
-  if (currentVersion === 0) {
-    await db.withTransactionAsync(async () => {
+  if (currentVersion === DATABASE_VERSION) {
+    return;
+  }
+
+  await db.withTransactionAsync(async () => {
+    // Version 1: Base private storage.
+    if (currentVersion < 1) {
       await db.execAsync(`
         CREATE TABLE IF NOT EXISTS private_metadata (
           key TEXT PRIMARY KEY NOT NULL,
@@ -153,8 +166,40 @@ async function initializeSchema(
 
         PRAGMA user_version = 1;
       `);
-    });
-  }
+    }
+
+    // Version 2: Personal Diary.
+    if (currentVersion < 2) {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS diary_entries (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          content TEXT NOT NULL,
+          mood TEXT CHECK (
+            mood IS NULL OR mood IN (
+              'happy',
+              'calm',
+              'neutral',
+              'sad',
+              'stressed'
+            )
+          ),
+          entry_date TEXT NOT NULL,
+          template_id TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_diary_entry_date
+        ON diary_entries (
+          entry_date DESC,
+          created_at DESC
+        );
+
+        PRAGMA user_version = 2;
+      `);
+    }
+  });
 }
 
 async function openEncryptedDatabase(
@@ -507,6 +552,354 @@ export async function verifyMissingKeyProtection(
   };
 
   // Use the existing database operation queue.
+  const result = operationQueue.then(execute);
+
+  operationQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+
+  await result;
+}
+export async function verifyDatabaseMigration(
+  uid: string
+): Promise<void> {
+  if (!__DEV__) {
+    throw new Error(
+      "Migration tests are available only in development."
+    );
+  }
+
+  validatePlatform();
+  validateSession(uid);
+
+  const generation = sessionGeneration;
+
+  const databaseName =
+    `migration_test_${Crypto.randomUUID()}.db`;
+
+  const recordKey = "migration_test_record";
+  const recordValue = "Existing Version 1 user data";
+
+  const diaryId = Crypto.randomUUID();
+  const diaryContent = "Diary migration verification";
+
+  const directory = String(
+    SQLite.defaultDatabaseDirectory
+  );
+
+  const directoryUri = directory.startsWith("file://")
+    ? directory
+    : directory.startsWith("/")
+      ? `file://${directory}`
+      : null;
+
+  if (!directoryUri) {
+    throw new Error("Invalid database directory.");
+  }
+
+  const databaseFile = new File(
+    directoryUri,
+    databaseName
+  );
+
+  const execute = async (): Promise<void> => {
+    let db: SQLite.SQLiteDatabase | null = null;
+
+    function assert(
+      condition: boolean,
+      message: string
+    ): void {
+      if (!condition) {
+        throw new Error(message);
+      }
+    }
+
+    validateOperationSession(uid, generation);
+
+    // Temporary encryption key kept only in memory.
+    const key = await generateEncryptionKey();
+
+    async function openTestDatabase() {
+      const connection = await SQLite.openDatabaseAsync(
+        databaseName,
+        { useNewConnection: true }
+      );
+
+      try {
+        await verifyCipher(connection);
+
+        await connection.execAsync(
+          `PRAGMA key = "x'${key}'";`
+        );
+
+        await connection.getFirstAsync(
+          "SELECT COUNT(*) FROM sqlite_master;"
+        );
+
+        await connection.execAsync(
+          "PRAGMA foreign_keys = ON;"
+        );
+
+        return connection;
+      } catch (error) {
+        await connection.closeAsync();
+        throw error;
+      }
+    }
+
+    // Never overwrite an existing database.
+    assert(
+      !databaseFile.exists,
+      "Temporary database already exists."
+    );
+
+    try {
+      validateOperationSession(uid, generation);
+
+      db = await openTestDatabase();
+
+      // Test 1: Create the original Version 1 schema.
+      await db.execAsync(`
+        CREATE TABLE private_metadata (
+          key TEXT PRIMARY KEY NOT NULL,
+          value TEXT NOT NULL
+        );
+
+        PRAGMA user_version = 1;
+      `);
+
+      const versionBefore =
+        await db.getFirstAsync<{
+          user_version: number;
+        }>("PRAGMA user_version;");
+
+      assert(
+        versionBefore?.user_version === 1,
+        "Version 1 creation failed."
+      );
+
+      console.log("PASS 1: Version 1 database created.");
+
+      // Test 2: Insert existing user data.
+      await db.runAsync(
+        "INSERT INTO private_metadata (key, value) VALUES (?, ?)",
+        recordKey,
+        recordValue
+      );
+
+      const beforeMigration =
+        await db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM private_metadata WHERE key = ?",
+          recordKey
+        );
+
+      assert(
+        beforeMigration?.value === recordValue,
+        "Version 1 data insertion failed."
+      );
+
+      console.log("PASS 2: Existing data inserted.");
+
+      await db.closeAsync();
+      db = null;
+
+      // Reopen the existing Version 1 database.
+      db = await openTestDatabase();
+
+      validateOperationSession(uid, generation);
+
+      // Test 3: Execute the actual production migration.
+      await initializeSchema(db);
+
+      const versionAfter =
+        await db.getFirstAsync<{
+          user_version: number;
+        }>("PRAGMA user_version;");
+
+      assert(
+        versionAfter?.user_version === 2,
+        "Version 1 to Version 2 migration failed."
+      );
+
+      console.log("PASS 3: Database migrated to Version 2.");
+
+      // Test 4: Verify original data preservation.
+      const preservedRecord =
+        await db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM private_metadata WHERE key = ?",
+          recordKey
+        );
+
+      assert(
+        preservedRecord?.value === recordValue,
+        "Existing user data was not preserved."
+      );
+
+      console.log("PASS 4: Original data preserved.");
+
+      // Test 5: Verify Diary table and columns.
+      const columns =
+        await db.getAllAsync<{ name: string }>(
+          "PRAGMA table_info(diary_entries);"
+        );
+
+      const requiredColumns = [
+        "id",
+        "title",
+        "content",
+        "mood",
+        "entry_date",
+        "template_id",
+        "created_at",
+        "updated_at",
+      ];
+
+      assert(
+        requiredColumns.every((name) =>
+          columns.some((column) => column.name === name)
+        ),
+        "Diary table or required columns are missing."
+      );
+
+      console.log("PASS 5: Diary table and columns verified.");
+
+      // Test 6: Verify Diary index.
+      const indexes =
+        await db.getAllAsync<{ name: string }>(
+          "PRAGMA index_list(diary_entries);"
+        );
+
+      assert(
+        indexes.some(
+          (index) => index.name === "idx_diary_entry_date"
+        ),
+        "Diary date index is missing."
+      );
+
+      console.log("PASS 6: Diary index verified.");
+
+      // Test 7: Verify the migrated Diary table accepts data.
+      const now = new Date().toISOString();
+
+      await db.runAsync(
+        `INSERT INTO diary_entries (
+          id,
+          title,
+          content,
+          mood,
+          entry_date,
+          template_id,
+          created_at,
+          updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        diaryId,
+        "Migration Test",
+        diaryContent,
+        "calm",
+        "2026-01-15",
+        null,
+        now,
+        now
+      );
+
+      const diary =
+        await db.getFirstAsync<{ content: string }>(
+          "SELECT content FROM diary_entries WHERE id = ?",
+          diaryId
+        );
+
+      assert(
+        diary?.content === diaryContent,
+        "Migrated Diary table cannot store data."
+      );
+
+      console.log("PASS 7: Diary data insertion verified.");
+
+      // Test 8: Repeat initialization.
+      await initializeSchema(db);
+      await initializeSchema(db);
+
+      const repeatedRecord =
+        await db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM private_metadata WHERE key = ?",
+          recordKey
+        );
+
+      const repeatedDiary =
+        await db.getFirstAsync<{ content: string }>(
+          "SELECT content FROM diary_entries WHERE id = ?",
+          diaryId
+        );
+
+      assert(
+        repeatedRecord?.value === recordValue &&
+          repeatedDiary?.content === diaryContent,
+        "Repeated initialization caused data loss."
+      );
+
+      console.log("PASS 8: Repeated initialization is safe.");
+
+      // Test 9: Close and reopen the encrypted database.
+      await db.closeAsync();
+      db = null;
+
+      db = await openTestDatabase();
+      await initializeSchema(db);
+
+      const reopenedRecord =
+        await db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM private_metadata WHERE key = ?",
+          recordKey
+        );
+
+      const reopenedDiary =
+        await db.getFirstAsync<{ content: string }>(
+          "SELECT content FROM diary_entries WHERE id = ?",
+          diaryId
+        );
+
+      const reopenedVersion =
+        await db.getFirstAsync<{
+          user_version: number;
+        }>("PRAGMA user_version;");
+
+      assert(
+        reopenedRecord?.value === recordValue &&
+          reopenedDiary?.content === diaryContent &&
+          reopenedVersion?.user_version === 2,
+        "Encrypted database reopening failed."
+      );
+
+      console.log("PASS 9: Encrypted persistence verified.");
+
+      validateOperationSession(uid, generation);
+    } finally {
+      // Test 10: Clean up only the temporary database.
+      try {
+        if (db) {
+          await db.closeAsync();
+          db = null;
+        }
+      } finally {
+        if (databaseFile.exists) {
+          await SQLite.deleteDatabaseAsync(databaseName);
+        }
+      }
+
+      assert(
+        !databaseFile.exists,
+        "Temporary migration database cleanup failed."
+      );
+
+      console.log("PASS 10: Temporary database cleaned up.");
+    }
+
+    validateOperationSession(uid, generation);
+
+    console.log("MIGRATION TEST RESULT: 10/10 PASSED");
+  };
+
   const result = operationQueue.then(execute);
 
   operationQueue = result.then(

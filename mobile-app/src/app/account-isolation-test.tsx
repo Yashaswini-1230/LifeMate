@@ -14,6 +14,12 @@ import { useRouter } from "expo-router";
 
 import { auth } from "../lib/firebase";
 import { withSecureDatabase } from "../lib/secureDatabase";
+import {
+  createDiaryEntry,
+  getDiaryEntryById,
+  searchDiaryEntries,
+  deleteDiaryEntry,
+} from "../lib/diaryStorage";
 
 type AccountLabel = "A" | "B";
 
@@ -26,7 +32,16 @@ const TEST_KEYS = {
   A: "lifemate_isolation_test_account_a",
   B: "lifemate_isolation_test_account_b",
 };
+const DIARY_TEST_MARKERS = {
+  A: "lifemate_diary_isolation_test_account_a",
+  B: "lifemate_diary_isolation_test_account_b",
+};
 
+const DIARY_TEST_DATE = "2026-01-15";
+
+function getDiaryTestContent(account: AccountLabel) {
+  return `${DIARY_TEST_MARKERS[account]} Private diary test content.`;
+}
 export default function AccountIsolationTestScreen() {
   const router = useRouter();
 
@@ -258,6 +273,216 @@ export default function AccountIsolationTestScreen() {
         "User database preserved."
       );
     });
+      // DIARY ISOLATION TESTING
+
+  async function findDiaryTestEntries(
+    currentUid: string,
+    label: AccountLabel
+  ) {
+    const entries = await searchDiaryEntries(
+      currentUid,
+      DIARY_TEST_MARKERS[label],
+      100,
+      0
+    );
+
+    return entries.filter(
+      (entry) =>
+        entry.title === DIARY_TEST_MARKERS[label] &&
+        entry.templateId === DIARY_TEST_MARKERS[label] &&
+        entry.content === getDiaryTestContent(label) &&
+        entry.entryDate === DIARY_TEST_DATE
+    );
+  }
+
+  async function verifyOtherDiaryAbsent(
+    currentUid: string,
+    label: AccountLabel
+  ) {
+    const otherAccount =
+      label === "A" ? "B" : "A";
+
+    const otherEntries = await searchDiaryEntries(
+      currentUid,
+      DIARY_TEST_MARKERS[otherAccount],
+      100,
+      0
+    );
+
+    if (otherEntries.length !== 0) {
+      throw new Error(
+        `Account ${otherAccount} diary test data is visible.`
+      );
+    }
+  }
+
+  // Save a temporary diary entry for the current account.
+  const saveDiaryTestEntry = () =>
+    execute(async () => {
+      const currentUid = requireUser();
+
+      await verifyOtherDiaryAbsent(
+        currentUid,
+        account
+      );
+
+      const existingEntries =
+        await findDiaryTestEntries(
+          currentUid,
+          account
+        );
+
+      if (existingEntries.length > 1) {
+        throw new Error(
+          "Duplicate diary test entries detected. " +
+          "Clear test data before continuing."
+        );
+      }
+
+      if (existingEntries.length === 1) {
+        return (
+          `Account ${account} diary test entry already exists. ` +
+          "No duplicate entry was created."
+        );
+      }
+
+      const entry = await createDiaryEntry(
+        currentUid,
+        {
+          title: DIARY_TEST_MARKERS[account],
+          content: getDiaryTestContent(account),
+          mood: "calm",
+          entryDate: DIARY_TEST_DATE,
+          templateId: DIARY_TEST_MARKERS[account],
+        }
+      );
+
+      const savedEntry = await getDiaryEntryById(
+        currentUid,
+        entry.id
+      );
+
+      if (
+        savedEntry?.content !==
+        getDiaryTestContent(account)
+      ) {
+        throw new Error(
+          "Diary test entry verification failed."
+        );
+      }
+
+      return (
+        `Account ${account} diary test entry ` +
+        "saved successfully."
+      );
+    });
+
+  // Check that the other account's diary is absent.
+  const checkOtherDiaryAbsent = () =>
+    execute(async () => {
+      const currentUid = requireUser();
+
+      await verifyOtherDiaryAbsent(
+        currentUid,
+        account
+      );
+
+      const otherAccount =
+        account === "A" ? "B" : "A";
+
+      return (
+        `Account ${otherAccount} diary test data ` +
+        "is absent from the current account."
+      );
+    });
+
+  // Verify own diary persistence and account separation.
+  const checkDiaryIsolation = () =>
+    execute(async () => {
+      const currentUid = requireUser();
+
+      await verifyOtherDiaryAbsent(
+        currentUid,
+        account
+      );
+
+      const ownEntries =
+        await findDiaryTestEntries(
+          currentUid,
+          account
+        );
+
+      if (ownEntries.length !== 1) {
+        throw new Error(
+          "Expected exactly one own diary test entry. " +
+          "Check the account label and saved test data."
+        );
+      }
+
+      const savedEntry = await getDiaryEntryById(
+        currentUid,
+        ownEntries[0].id
+      );
+
+      if (
+        savedEntry?.content !==
+        getDiaryTestContent(account)
+      ) {
+        throw new Error(
+          "Own diary content was not preserved."
+        );
+      }
+
+      const otherAccount =
+        account === "A" ? "B" : "A";
+
+      return (
+        `Account ${account} diary entry is available. ` +
+        `Account ${otherAccount} diary test data is absent.`
+      );
+    });
+
+  // Remove only matching temporary diary test records.
+  const clearDiaryTestData = () =>
+    execute(async () => {
+      const currentUid = requireUser();
+
+      let removedCount = 0;
+
+      for (const label of ["A", "B"] as AccountLabel[]) {
+        const entries =
+          await findDiaryTestEntries(
+            currentUid,
+            label
+          );
+
+        for (const entry of entries) {
+          await deleteDiaryEntry(
+            currentUid,
+            entry.id
+          );
+
+          removedCount++;
+        }
+
+        const remaining =
+          await findDiaryTestEntries(
+            currentUid,
+            label
+          );
+
+        if (remaining.length !== 0) {
+          throw new Error(
+            "Diary test data cleanup failed."
+          );
+        }
+      }
+
+      return (
+        `${removedCount} temporary diary test entries removed. ` +
+        "User database and encryption keys preserved."
+      );
+    });
 
   if (!__DEV__ || !user) {
     return (
@@ -361,6 +586,49 @@ export default function AccountIsolationTestScreen() {
           {
             title: "Clear My Test Data",
             action: clearTestData,
+          },
+        ].map((button) => (
+          <Pressable
+            key={button.title}
+            disabled={running}
+            onPress={button.action}
+            style={[
+              styles.button,
+              running && styles.disabled,
+            ]}
+          >
+            <Text style={styles.buttonText}>
+              {button.title}
+            </Text>
+          </Pressable>
+        ))}
+                <View style={styles.accountCard}>
+          <Text style={styles.label}>
+            Diary Isolation Testing
+          </Text>
+
+          <Text style={styles.note}>
+            Verify that diary entries remain private
+            and separate across user accounts.
+          </Text>
+        </View>
+
+        {[
+          {
+            title: "Save Diary Test Entry",
+            action: saveDiaryTestEntry,
+          },
+          {
+            title: "Check Other Diary Data Is Absent",
+            action: checkOtherDiaryAbsent,
+          },
+          {
+            title: "Check Diary Isolation",
+            action: checkDiaryIsolation,
+          },
+          {
+            title: "Clear Diary Test Data",
+            action: clearDiaryTestData,
           },
         ].map((button) => (
           <Pressable
