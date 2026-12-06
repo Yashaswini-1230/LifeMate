@@ -1,21 +1,33 @@
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
-const tr = (key: string) => i18n.t(key);
 
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+} from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 
 import {
   BookOpen,
   Lightbulb,
   CalendarHeart,
   LockKeyhole,
+  ChevronRight,
 } from "lucide-react-native";
 
 import { usePreferences } from "../../context/PreferencesContext";
 
+const tr = (key: string) => i18n.t(key);
+
 export default function PrivateScreen() {
   useTranslation();
+
+  const router = useRouter();
   const { preferences } = usePreferences();
 
   const modules = [
@@ -63,28 +75,62 @@ export default function PrivateScreen() {
         </View>
 
         {enabledModules.map((item) => {
-          const Icon = item.icon;
+  const Icon = item.icon;
 
-          return (
-            <View key={item.key} style={styles.card}>
-              <View style={styles.iconBox}>
-                <Icon size={25} color="#8B70D9" />
-              </View>
+  const isAvailable =
+    __DEV__ && item.key === "diary";
 
-              <View style={styles.details}>
-                <Text style={styles.cardTitle}>
-                  {item.title}
-                </Text>
+  return (
+    <Pressable
+      key={item.key}
+      style={({ pressed }) => [
+        styles.card,
+        pressed && isAvailable && {
+          opacity: 0.75,
+        },
+      ]}
+      disabled={!isAvailable}
+      accessibilityRole="button"
+      accessibilityState={{
+        disabled: !isAvailable,
+      }}
+      onPress={() => {
+        if (isAvailable) {
+          router.push("/diary/dashboard");
+        }
+      }}
+    >
+      <View style={styles.iconBox}>
+        <Icon size={25} color="#8B70D9" />
+      </View>
 
-                <Text style={styles.description}>
-                  {item.description}
-                </Text>
+      <View style={styles.details}>
+        <Text style={styles.cardTitle}>
+          {item.title}
+        </Text>
 
-                <Text style={styles.status}>{tr("ui.s77")}</Text>
-              </View>
-            </View>
-          );
-        })}
+        <Text style={styles.description}>
+          {item.description}
+        </Text>
+
+        <Text style={styles.status}>
+          {isAvailable
+            ? i18n.t("diary.openDevelopment", {
+                defaultValue: "Open diary (testing)",
+              })
+            : tr("ui.s77")}
+        </Text>
+      </View>
+
+      {isAvailable && (
+        <ChevronRight
+          size={21}
+          color="#8B70D9"
+        />
+      )}
+    </Pressable>
+  );
+})}
 
         {enabledModules.length === 0 && (
           <View style={styles.empty}>
