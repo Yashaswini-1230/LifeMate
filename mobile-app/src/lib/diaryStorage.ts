@@ -310,3 +310,51 @@ export async function getDiaryEntryCount(
     return result?.total ?? 0;
   });
 }
+// HISTORY: Count diary entries for each day of a month.
+export async function getDiaryMonthSummary(
+  uid: string,
+  year: number,
+  month: number
+): Promise<Record<string, number>> {
+  if (
+    !Number.isInteger(year) ||
+    year < 1 ||
+    year > 9999 ||
+    !Number.isInteger(month) ||
+    month < 1 ||
+    month > 12
+  ) {
+    throw new Error("Invalid diary calendar month.");
+  }
+
+  const prefix =
+    `${String(year).padStart(4, "0")}-` +
+    `${String(month).padStart(2, "0")}`;
+
+  const startDate = `${prefix}-01`;
+  const endDate = `${prefix}-31`;
+
+  return withSecureDatabase(uid, async (db) => {
+    const rows = await db.getAllAsync<{
+      entry_date: string;
+      total: number;
+    }>(
+      `SELECT entry_date, COUNT(*) AS total
+       FROM diary_entries
+       WHERE entry_date >= ?
+         AND entry_date <= ?
+       GROUP BY entry_date
+       ORDER BY entry_date ASC`,
+      startDate,
+      endDate
+    );
+
+    const summary: Record<string, number> = {};
+
+    for (const row of rows) {
+      summary[row.entry_date] = row.total;
+    }
+
+    return summary;
+  });
+}

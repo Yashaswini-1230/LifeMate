@@ -9,7 +9,6 @@ export default function NewDiaryScreen() {
 
 
 
-
 // import {
 //   useEffect,
 //   useRef,

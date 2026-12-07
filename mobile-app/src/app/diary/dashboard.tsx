@@ -473,6 +473,48 @@ function DiaryDashboard({
               })}
             </Text> */}
 
+            <Pressable
+  accessibilityRole="button"
+  style={({ pressed }) => [
+    styles.historyButton,
+    pressed && { opacity: 0.75 },
+  ]}
+  onPress={() => {
+    if (auth.currentUser?.uid !== uid) {
+      return;
+    }
+
+    router.push("/diary/history");
+  }}
+>
+  <View style={styles.historyIcon}>
+    <CalendarDays
+      size={24}
+      color={colors.primaryDark}
+    />
+  </View>
+
+  <View style={styles.historyDetails}>
+    <Text style={styles.historyTitle}>
+      {t("diary.history", {
+        defaultValue: "Diary History",
+      })}
+    </Text>
+
+    <Text style={styles.historyDescription}>
+      {t("diary.historyButtonDescription", {
+        defaultValue:
+          "Explore your memories by date",
+      })}
+    </Text>
+  </View>
+
+  <ChevronRight
+    size={22}
+    color={colors.primaryDark}
+  />
+</Pressable>
+
             <View style={styles.searchBox}>
               <Search size={20} color={colors.muted} />
 
@@ -625,6 +667,42 @@ function DiaryDashboard({
 }
 
 const styles = StyleSheet.create({
+    historyButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: 15,
+    gap: 12,
+  },
+
+  historyIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: colors.primarySoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  historyDetails: {
+    flex: 1,
+    gap: 5,
+  },
+
+  historyTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.text,
+  },
+
+  historyDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.muted,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
