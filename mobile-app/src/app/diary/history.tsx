@@ -1,3 +1,4 @@
+import DiaryTemplateLabel from "../../components/diary/DiaryTemplateLabel";
 import {
   useCallback,
   useRef,
@@ -402,6 +403,7 @@ function DiaryHistory({
         />
       </View>
 
+      <DiaryTemplateLabel id={item.templateId} />
       <Text
         style={styles.entryPreview}
         numberOfLines={3}

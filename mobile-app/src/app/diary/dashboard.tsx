@@ -1,3 +1,5 @@
+import DiaryTemplateLabel from "../../components/diary/DiaryTemplateLabel";
+import { DIARY_TEMPLATES, type DiaryTemplateFilter } from "../../constants/diaryTemplates";
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -31,9 +33,7 @@ import { usePreferences } from "../../context/PreferencesContext";
 import { colors } from "../../theme/colors";
 
 import {
-  getDiaryEntries,
-  getDiaryEntryCount,
-  searchDiaryEntries,
+  getFilteredDiaryPage,
 } from "../../lib/diaryStorage";
 
 import type {
@@ -131,6 +131,8 @@ function DiaryDashboard({
   const { t, i18n } = useTranslation();
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [total, setTotal] = useState(0);
+  const [matched, setMatched] = useState(0);
+  const [filter, setFilter] = useState<DiaryTemplateFilter>("all");
   const [query, setQuery] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
 
@@ -183,24 +185,10 @@ function DiaryDashboard({
       }
 
       try {
-        const result = searchText.trim()
-          ? await searchDiaryEntries(
-              uid,
-              searchText,
-              PAGE_SIZE,
-              offset
-            )
-          : await getDiaryEntries(
-              uid,
-              PAGE_SIZE,
-              offset
-            );
-
+        const page = await getFilteredDiaryPage(uid, searchText, filter, PAGE_SIZE, offset);
         if (!isCurrent()) return;
-
-        const count = await getDiaryEntryCount(uid);
-
-        if (!isCurrent()) return;
+        const result = page.entries;
+        setMatched(page.matched);
 
         setEntries((previous) => {
           if (!append) return result;
@@ -217,8 +205,8 @@ function DiaryDashboard({
           ];
         });
 
-        setTotal(count);
-        setHasMore(result.length === PAGE_SIZE);
+        setTotal(page.total);
+        setHasMore(offset + result.length < page.matched);
       } catch {
         if (isCurrent()) {
           setError("load");
@@ -232,7 +220,7 @@ function DiaryDashboard({
         }
       }
     },
-    [uid]
+    [uid, filter]
   );
 
   // Reload entries whenever the dashboard gains focus.
@@ -332,6 +320,7 @@ function DiaryDashboard({
       )}
     </View>
 
+    <DiaryTemplateLabel id={item.templateId} />
     <Text
       style={styles.entryTitle}
       numberOfLines={2}
@@ -556,8 +545,20 @@ function DiaryDashboard({
               </Pressable>
             </View>
 
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {([{ id: "all", label: "All" }, ...DIARY_TEMPLATES] as const).map(item => (
+                <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: filter === item.id }} onPress={() => {
+                  if (filter === item.id) return;
+                  requestId.current += 1;
+                  setEntries([]); setHasMore(false); setLoading(true); setFilter(item.id);
+                }} style={{ paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, backgroundColor: filter === item.id ? colors.primaryDark : colors.primarySoft }}>
+                  <Text style={{ color: filter === item.id ? colors.white : colors.primaryDark, fontSize: 12, fontWeight: "600" }}>{t(`diary.templates.${item.id}.label`, { defaultValue: item.label })}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {!loading && !error && <Text style={{ color: colors.muted }}>{t("diary.matchCount", { defaultValue: "{{count}} matching entries", count: matched })}</Text>}
             <Text style={styles.sectionTitle}>
-              {activeQuery
+              {activeQuery || filter !== "all"
                 ? t("diary.searchResults", {
                     defaultValue: "Search results",
                   })
@@ -605,7 +606,7 @@ function DiaryDashboard({
               />
 
               <Text style={styles.emptyTitle}>
-                {activeQuery
+                {activeQuery || filter !== "all"
                   ? t("diary.noResults", {
                       defaultValue: "No matching entries",
                     })
@@ -616,10 +617,10 @@ function DiaryDashboard({
               </Text>
 
               <Text style={styles.emptyDescription}>
-                {activeQuery
+                {activeQuery || filter !== "all"
                   ? t("diary.noResultsDescription", {
                       defaultValue:
-                        "Try searching with another word.",
+                        "Try another search or writing style.",
                     })
                   : t("diary.emptyDescription", {
                       defaultValue:

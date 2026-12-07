@@ -56,37 +56,39 @@ import type {
   DiaryEntry,
 } from "../../types/diary";
 
+import DiaryTemplateSelector from "./DiaryTemplateSelector";
+
 const MOODS: {
   value: DiaryMood;
   emoji: string;
   label: string;
 }[] = [
-    {
-      value: "happy",
-      emoji: "😊",
-      label: "Happy",
-    },
-    {
-      value: "calm",
-      emoji: "😌",
-      label: "Calm",
-    },
-    {
-      value: "neutral",
-      emoji: "😐",
-      label: "Neutral",
-    },
-    {
-      value: "sad",
-      emoji: "😔",
-      label: "Sad",
-    },
-    {
-      value: "stressed",
-      emoji: "😣",
-      label: "Stressed",
-    },
-  ];
+  {
+    value: "happy",
+    emoji: "😊",
+    label: "Happy",
+  },
+  {
+    value: "calm",
+    emoji: "😌",
+    label: "Calm",
+  },
+  {
+    value: "neutral",
+    emoji: "😐",
+    label: "Neutral",
+  },
+  {
+    value: "sad",
+    emoji: "😔",
+    label: "Sad",
+  },
+  {
+    value: "stressed",
+    emoji: "😣",
+    label: "Stressed",
+  },
+];
 
 // Store calendar dates without UTC conversion.
 function toLocalDateString(date: Date): string {
@@ -289,12 +291,12 @@ function DiaryEditLoader({
           <Text style={styles.heading}>
             {error === "missing"
               ? t("diary.entryMissing", {
-                defaultValue: "Entry not found",
-              })
+                  defaultValue: "Entry not found",
+                })
               : t("diary.entryLoadError", {
-                defaultValue:
-                  "Unable to load this entry",
-              })}
+                  defaultValue:
+                    "Unable to load this entry",
+                })}
           </Text>
 
           {error === "load" && (
@@ -349,36 +351,38 @@ function DiaryWritingForm({
 
   const isEditing = initialEntry !== undefined;
 
-  const [title, setTitle] = useState(
-    initialEntry?.title ?? ""
+const [title, setTitle] = useState(
+  initialEntry?.title ?? ""
+);
+
+const [content, setContent] = useState(
+  initialEntry?.content ?? ""
+);
+
+const [templateId, setTemplateId] = useState<string | null>(initialEntry?.templateId ?? null);
+
+const [mood, setMood] =
+  useState<DiaryMood | null>(
+    initialEntry?.mood ?? null
   );
 
-  const [content, setContent] = useState(
-    initialEntry?.content ?? ""
-  );
+const [entryDate, setEntryDate] =
+  useState(() => {
+    if (!initialEntry) {
+      return new Date();
+    }
 
-  const [mood, setMood] =
-    useState<DiaryMood | null>(
-      initialEntry?.mood ?? null
-    );
+    const [year, month, day] =
+      initialEntry.entryDate
+        .split("-")
+        .map(Number);
 
-  const [entryDate, setEntryDate] =
-    useState(() => {
-      if (!initialEntry) {
-        return new Date();
-      }
+    const date = new Date();
+    date.setFullYear(year, month - 1, day);
+    date.setHours(0, 0, 0, 0);
 
-      const [year, month, day] =
-        initialEntry.entryDate
-          .split("-")
-          .map(Number);
-
-      const date = new Date();
-      date.setFullYear(year, month - 1, day);
-      date.setHours(0, 0, 0, 0);
-
-      return date;
-    });
+    return date;
+  });
 
   const initialDate = useRef(
     toLocalDateString(entryDate)
@@ -392,8 +396,8 @@ function DiaryWritingForm({
   const [error, setError] = useState("");
 
   const busy = useRef(false);
-  const saveCompleted = useRef(false);
-  const mounted = useRef(true);
+const saveCompleted = useRef(false);
+const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
 
@@ -407,10 +411,11 @@ function DiaryWritingForm({
     : 0;
 
   const hasChanges =
-    title !== (initialEntry?.title ?? "") ||
-    content !== (initialEntry?.content ?? "") ||
-    mood !== (initialEntry?.mood ?? null) ||
-    toLocalDateString(entryDate) !==
+  title !== (initialEntry?.title ?? "") ||
+  content !== (initialEntry?.content ?? "") ||
+  mood !== (initialEntry?.mood ?? null) ||
+  templateId !== (initialEntry?.templateId ?? null) ||
+  toLocalDateString(entryDate) !==
     initialDate.current;
 
   // Protect unsaved content during navigation.
@@ -423,12 +428,12 @@ function DiaryWritingForm({
 
       Alert.alert(
         isEditing
-          ? t("diary.discardEditTitle", {
-            defaultValue: "Discard your changes?",
-          })
-          : t("diary.discardTitle", {
-            defaultValue: "Discard this entry?",
-          }),
+  ? t("diary.discardEditTitle", {
+      defaultValue: "Discard your changes?",
+    })
+  : t("diary.discardTitle", {
+      defaultValue: "Discard this entry?",
+    }),
         t("diary.discardMessage", {
           defaultValue:
             "Your unsaved changes will be lost.",
@@ -483,12 +488,12 @@ function DiaryWritingForm({
 
   const handleSave = async () => {
     if (
-      busy.current ||
-      saveCompleted.current ||
-      saved
-    ) {
-      return;
-    }
+  busy.current ||
+  saveCompleted.current ||
+  saved
+) {
+  return;
+}
 
     if (auth.currentUser?.uid !== uid) {
       setError("session");
@@ -506,25 +511,24 @@ function DiaryWritingForm({
 
     try {
       const input = {
-        title,
-        content,
-        mood,
-        entryDate:
-          toLocalDateString(entryDate),
-        templateId:
-          initialEntry?.templateId ?? null,
-      };
+  title,
+  content,
+  mood,
+  entryDate:
+    toLocalDateString(entryDate),
+  templateId,
+};
 
-      if (initialEntry) {
-        await updateDiaryEntry(
-          uid,
-          initialEntry.id,
-          input
-        );
-      } else {
-        await createDiaryEntry(uid, input);
-      }
-      saveCompleted.current = true;
+if (initialEntry) {
+  await updateDiaryEntry(
+    uid,
+    initialEntry.id,
+    input
+  );
+} else {
+  await createDiaryEntry(uid, input);
+}
+saveCompleted.current = true;
 
       if (
         mounted.current &&
@@ -551,18 +555,18 @@ function DiaryWritingForm({
   const errorMessage =
     error === "empty"
       ? t("diary.emptyContentError", {
-        defaultValue:
-          "Please write something before saving.",
-      })
+          defaultValue:
+            "Please write something before saving.",
+        })
       : error === "session"
         ? t("diary.sessionError", {
-          defaultValue:
-            "Your session has expired.",
-        })
+            defaultValue:
+              "Your session has expired.",
+          })
         : t("diary.saveError", {
-          defaultValue:
-            "Unable to confirm the save. Check your diary before trying again.",
-        });
+            defaultValue:
+              "Unable to confirm the save. Check your diary before trying again.",
+          });
 
   return (
     <SafeAreaView style={styles.container}>
@@ -592,13 +596,13 @@ function DiaryWritingForm({
           </Pressable>
 
           <Text style={styles.headerTitle}>
-            {isEditing
-              ? t("diary.editEntry", {
-                defaultValue: "Edit entry",
-              })
-              : t("diary.newEntry", {
-                defaultValue: "New entry",
-              })}
+              {isEditing
+  ? t("diary.editEntry", {
+      defaultValue: "Edit entry",
+    })
+  : t("diary.newEntry", {
+      defaultValue: "New entry",
+    })}
 
           </Text>
 
@@ -606,7 +610,7 @@ function DiaryWritingForm({
             style={[
               styles.saveButton,
               (saving || saved) &&
-              styles.disabledButton,
+                styles.disabledButton,
             ]}
             onPress={handleSave}
             disabled={saving || saved}
@@ -620,12 +624,12 @@ function DiaryWritingForm({
             ) : (
               <Text style={styles.saveButtonText}>
                 {isEditing
-                  ? t("diary.saveChanges", {
-                    defaultValue: "Save changes",
-                  })
-                  : t("common.save", {
-                    defaultValue: "Save",
-                  })}
+  ? t("diary.saveChanges", {
+      defaultValue: "Save changes",
+    })
+  : t("common.save", {
+      defaultValue: "Save",
+    })}
               </Text>
             )}
           </Pressable>
@@ -726,7 +730,7 @@ function DiaryWritingForm({
                     style={[
                       styles.moodCard,
                       selected &&
-                      styles.selectedMood,
+                        styles.selectedMood,
                     ]}
                   >
                     <Text style={styles.moodEmoji}>
@@ -737,7 +741,7 @@ function DiaryWritingForm({
                       style={[
                         styles.moodLabel,
                         selected &&
-                        styles.selectedMoodLabel,
+                          styles.selectedMoodLabel,
                       ]}
                     >
                       {t(
@@ -752,6 +756,8 @@ function DiaryWritingForm({
               })}
             </View>
           </View>
+
+          <DiaryTemplateSelector value={templateId} onChange={setTemplateId} disabled={saving || saved} />
 
           {/* Optional title */}
           <View style={styles.section}>

@@ -1,3 +1,4 @@
+import DiaryTemplateLabel from "../../components/diary/DiaryTemplateLabel";
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -425,6 +426,7 @@ function DiaryEntryDetails({
                             </Text>
                         </View>
 
+                        <DiaryTemplateLabel id={entry.templateId} showPurpose />
                         <Text style={styles.entryTitle}>
                             {entry.title ||
                                 t("diary.untitled", {

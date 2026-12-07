@@ -358,3 +358,23 @@ export async function getDiaryMonthSummary(
     return summary;
   });
 }
+// Filter and search the entire database before applying pagination.
+export async function getFilteredDiaryPage(uid: string, query: string, filter: import("../constants/diaryTemplates").DiaryTemplateFilter, limit = 20, offset = 0) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid pagination values.");
+  const clauses: string[] = [];
+  const params: string[] = [];
+  if (filter === "free") clauses.push("(template_id IS NULL OR template_id = 'free')");
+  else if (filter !== "all") { clauses.push("template_id = ?"); params.push(filter); }
+  if (query.trim()) {
+    const pattern = `%${query.trim().replace(/[\\%_]/g, "\\$&")}%`;
+    clauses.push("(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')");
+    params.push(pattern, pattern);
+  }
+  const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+  return withSecureDatabase(uid, async db => {
+    const rows = await db.getAllAsync<DiaryRow>(`SELECT * FROM diary_entries${where} ORDER BY entry_date DESC, created_at DESC, id DESC LIMIT ? OFFSET ?`, ...params, limit, offset);
+    const matched = await db.getFirstAsync<{total: number}>(`SELECT COUNT(*) AS total FROM diary_entries${where}`, ...params);
+    const total = await db.getFirstAsync<{total: number}>("SELECT COUNT(*) AS total FROM diary_entries");
+    return { entries: rows.map(mapDiaryRow), matched: matched?.total ?? 0, total: total?.total ?? 0 };
+  });
+}
